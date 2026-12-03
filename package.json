@@ -1,0 +1,24 @@
+{
+  "name": "edgepilot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "seed": "tsx src/seed-devices.ts",
+    "simulator": "tsx src/simulator.ts",
+    "test:integration": "node --test tests/integration/*.test.mjs",
+    "test:restart": "node scripts/test-postgres-restart.mjs"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "mqtt": "^5.14.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

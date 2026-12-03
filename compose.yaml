@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: edgepilot
+      POSTGRES_USER: edgepilot_admin
+      POSTGRES_PASSWORD: local_admin_only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edgepilot_admin -d edgepilot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -t healthcheck -m ok"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  bootstrap:
+    build: .
+    command: ["npm", "run", "seed"]
+    environment:
+      DATABASE_ADMIN_URL: postgres://edgepilot_admin:local_admin_only@postgres:5432/edgepilot
+      APP_DB_PASSWORD: local_app_only
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://edgepilot_app:local_app_only@postgres:5432/edgepilot
+      MQTT_URL: mqtt://mqtt:1883
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-3000}:3000"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      mqtt:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  simulator:
+    build: .
+    command: ["npm", "run", "simulator"]
+    environment:
+      MQTT_URL: mqtt://mqtt:1883
+      READING_INTERVAL_MS: "10000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  integration-tests:
+    profiles: ["test"]
+    build: .
+    command: ["npm", "run", "test:integration"]
+    environment:
+      API_BASE_URL: http://api:3000
+      MQTT_URL: mqtt://mqtt:1883
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

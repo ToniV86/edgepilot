@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "4f67dcef-3d88-4fc6-9fe5-fca7e9e3ca11",
+      "name": "Demo temperature sensor"
+    }
+  ]
+}

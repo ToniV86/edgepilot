@@ -1,0 +1,53 @@
+# EdgePilot
+
+EdgePilot is a local-first edge device monitoring project. The first implementation slice runs one simulated temperature device through MQTT, PostgreSQL, and a read-only HTTP API.
+
+## Local development
+
+Requirements: Docker Engine and Docker Compose.
+
+Start the backend, PostgreSQL, MQTT broker, and simulator:
+
+```sh
+docker compose up --build --wait
+```
+
+The API is available at `http://127.0.0.1:3000`. View the seeded device and its latest reading at `http://127.0.0.1:3000/api/devices`. The versioned device seed is shared by the backend and simulator. The simulator sends a Celsius reading every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
+
+The database volume keeps readings across container restarts. Stop the services while retaining data with:
+
+```sh
+docker compose down
+```
+
+Reset the local database and remove its readings with:
+
+```sh
+docker compose down -v
+```
+
+## Integration test
+
+Run the MQTT-to-HTTP integration test in an isolated Compose project. It starts PostgreSQL, the broker, and API dependencies without starting the regular simulator:
+
+```sh
+API_HOST_PORT=3001 docker compose -p edgepilot-test --profile test run --build --rm integration-tests
+```
+
+The test publishes a known temperature reading over MQTT and checks that the API returns it with its device identity and timestamps.
+
+Check that a reading remains available through the API after PostgreSQL restarts:
+
+```sh
+npm run test:restart
+```
+
+This command uses a separate Compose project and leaves its containers and volume available for inspection. Stop those test containers without deleting the data with:
+
+```sh
+docker compose -p edgepilot-db-restart-check down
+```
+
+## Local security boundary
+
+This Compose configuration is for local development only. The API binds to the loopback interface; PostgreSQL and MQTT are reachable only inside the Compose network. The local simulator has no per-device MQTT credentials, and the broker allows anonymous clients on that private network. The database bootstrap uses local development credentials and gives the backend a separate, limited database role. Do not expose this setup to another network or reuse its credentials for a deployed environment.
