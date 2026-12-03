@@ -32,7 +32,7 @@ test("a published temperature reading is returned as the device's latest reading
     client.publish(
       `edgepilot/devices/${deviceId}/readings`,
       JSON.stringify(message),
-      { qos: 0 },
+      { qos: 1 },
       (error) => (error ? reject(error) : resolve()),
     );
   });

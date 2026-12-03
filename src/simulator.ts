@@ -50,7 +50,7 @@ function publishReading(device: DeviceSeed, temperatureCelsius: number): void {
   client.publish(
     `edgepilot/devices/${device.id}/readings`,
     JSON.stringify(message),
-    { qos: 0 },
+    { qos: 1 },
     (error) => {
       if (error) console.error(`Could not publish reading for ${device.name}`, error);
     },

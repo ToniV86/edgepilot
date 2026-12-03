@@ -94,5 +94,16 @@ services:
       simulator:
         condition: service_started
 
+  ingestion-tests:
+    profiles: ["test"]
+    build: .
+    command: ["npm", "run", "test:ingestion"]
+    environment:
+      API_BASE_URL: http://api:3000
+      MQTT_URL: mqtt://mqtt:1883
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data:
