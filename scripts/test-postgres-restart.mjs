@@ -42,9 +42,14 @@ async function getDevice() {
 compose(["up", "-d", "--build", "--wait", "--wait-timeout", "60", "postgres", "mqtt", "api"]);
 compose(["run", "--build", "--rm", "integration-tests"]);
 
-const beforeRestart = await getDevice();
+const beforeReseed = await getDevice();
+compose(["run", "--build", "--rm", "bootstrap"]);
+const afterReseed = await getDevice();
+assert.deepEqual(afterReseed, beforeReseed);
+console.log("Latest reading remained available through the HTTP API after the device seed was rerun.");
+
 compose(["restart", "postgres"]);
 const afterRestart = await getDevice();
 
-assert.deepEqual(afterRestart, beforeRestart);
+assert.deepEqual(afterRestart, afterReseed);
 console.log("Latest reading remained available through the HTTP API after PostgreSQL restarted.");

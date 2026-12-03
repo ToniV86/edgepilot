@@ -74,5 +74,25 @@ services:
       api:
         condition: service_healthy
 
+  fleet-registry-tests:
+    profiles: ["test"]
+    build: .
+    command: ["npm", "run", "test:fleet-registry"]
+    environment:
+      API_BASE_URL: http://api:3000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  fleet-tests:
+    profiles: ["test"]
+    build: .
+    command: ["npm", "run", "test:fleet"]
+    environment:
+      API_BASE_URL: http://api:3000
+    depends_on:
+      simulator:
+        condition: service_started
+
 volumes:
   postgres_data:

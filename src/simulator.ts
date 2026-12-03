@@ -5,6 +5,7 @@ import mqtt from "mqtt";
 interface DeviceSeed {
   id: string;
   name: string;
+  baseTemperatureCelsius: number;
 }
 
 interface DeviceSeedFile {
@@ -23,6 +24,14 @@ if (!Number.isInteger(intervalMs) || intervalMs < 8_000 || intervalMs > 15_000) 
 const seedFile = JSON.parse(
   await readFile(new URL("../config/devices.json", import.meta.url), "utf8"),
 ) as DeviceSeedFile;
+
+if (
+  seedFile.version !== 1 ||
+  seedFile.devices.length < 2 ||
+  seedFile.devices.some((device) => !Number.isFinite(device.baseTemperatureCelsius))
+) {
+  throw new Error("The simulator requires version 1 devices with temperature profiles");
+}
 
 const client = mqtt.connect(mqttUrl, { clean: true, reconnectPeriod: 1_000 });
 client.on("error", (error) => console.error("MQTT simulator error", error));
@@ -49,17 +58,19 @@ function publishReading(device: DeviceSeed, temperatureCelsius: number): void {
 }
 
 client.once("connect", () => {
-  const device = seedFile.devices[0];
-  let sample = 0;
+  const samples = new Map<string, number>();
   const send = () => {
-    const variation = [0, 0.2, 0.1, -0.1][sample % 4];
-    publishReading(device, 21.5 + variation);
-    sample += 1;
+    for (const device of seedFile.devices) {
+      const sample = samples.get(device.id) ?? 0;
+      const variation = [0, 0.2, 0.1, -0.1][sample % 4];
+      publishReading(device, device.baseTemperatureCelsius + variation);
+      samples.set(device.id, sample + 1);
+    }
   };
 
   send();
   setInterval(send, intervalMs);
-  console.log(`Simulating ${device.name} every ${intervalMs}ms`);
+  console.log(`Simulating ${seedFile.devices.length} devices every ${intervalMs}ms`);
 });
 
 process.once("SIGINT", () => client.end(true));

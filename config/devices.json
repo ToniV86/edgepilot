@@ -2,8 +2,19 @@
   "version": 1,
   "devices": [
     {
+      "id": "a58f5e54-c1c8-4bc4-aea2-61b02758bb42",
+      "name": "Cold storage temperature sensor",
+      "baseTemperatureCelsius": 4.0
+    },
+    {
       "id": "4f67dcef-3d88-4fc6-9fe5-fca7e9e3ca11",
-      "name": "Demo temperature sensor"
+      "name": "Demo temperature sensor",
+      "baseTemperatureCelsius": 21.5
+    },
+    {
+      "id": "2c0f7f08-9975-4528-9d4c-962fc9380210",
+      "name": "Workshop temperature sensor",
+      "baseTemperatureCelsius": 27.5
     }
   ]
 }

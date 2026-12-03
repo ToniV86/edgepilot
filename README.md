@@ -12,7 +12,7 @@ Start the backend, PostgreSQL, MQTT broker, and simulator:
 docker compose up --build --wait
 ```
 
-The API is available at `http://127.0.0.1:3000`. View the seeded device and its latest reading at `http://127.0.0.1:3000/api/devices`. The versioned device seed is shared by the backend and simulator. The simulator sends a Celsius reading every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
+The API is available at `http://127.0.0.1:3000`. View the seeded fleet and each device's latest reading at `http://127.0.0.1:3000/api/devices`. The versioned device seed is shared by the backend and simulator. Each simulator sends a Celsius reading every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
 
 The database volume keeps readings across container restarts. Stop the services while retaining data with:
 
@@ -35,6 +35,19 @@ API_HOST_PORT=3001 docker compose -p edgepilot-test --profile test run --build -
 ```
 
 The test publishes a known temperature reading over MQTT and checks that the API returns it with its device identity and timestamps.
+
+## Fleet integration tests
+
+The fleet slice has two MQTT-to-HTTP checks: one verifies that all seeded devices appear before they have readings, and the other verifies that each simulator produces a distinct reading associated with its device. Run them in a dedicated Compose project:
+
+```sh
+docker compose -p edgepilot-fleet-check down -v
+API_HOST_PORT=3004 docker compose -p edgepilot-fleet-check --profile test run --build --rm fleet-registry-tests
+API_HOST_PORT=3004 docker compose -p edgepilot-fleet-check --profile test run --build --rm fleet-tests
+docker compose -p edgepilot-fleet-check down -v
+```
+
+These commands reset and remove only the `edgepilot-fleet-check` test database volume. They do not affect the normal local development database.
 
 Check that a reading remains available through the API after PostgreSQL restarts:
 

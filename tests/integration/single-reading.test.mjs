@@ -54,9 +54,10 @@ test("a published temperature reading is returned as the device's latest reading
 
   assert.equal(response?.status, 200);
   assert.equal(Array.isArray(devices), true);
-  assert.equal(devices.length, 1);
+  const device = devices.find((candidate) => candidate.id === deviceId);
+  assert.ok(device);
   assert.ok(latestReading);
-  assert.deepEqual(devices[0], {
+  assert.deepEqual(device, {
     id: deviceId,
     name: deviceName,
     latestReading: {

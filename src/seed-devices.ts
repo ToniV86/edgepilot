@@ -4,6 +4,7 @@ import { Pool } from "pg";
 interface DeviceSeed {
   id: string;
   name: string;
+  baseTemperatureCelsius: number;
 }
 
 interface DeviceSeedFile {
@@ -22,8 +23,15 @@ const seedFile = JSON.parse(
   await readFile(new URL("../config/devices.json", import.meta.url), "utf8"),
 ) as DeviceSeedFile;
 
-if (seedFile.version !== 1 || seedFile.devices.length !== 1) {
-  throw new Error("The first local seed must contain exactly one version 1 device");
+if (seedFile.version !== 1 || seedFile.devices.length < 2) {
+  throw new Error("The local fleet seed must contain at least two version 1 devices");
+}
+
+if (
+  new Set(seedFile.devices.map((device) => device.id)).size !== seedFile.devices.length ||
+  new Set(seedFile.devices.map((device) => device.name)).size !== seedFile.devices.length
+) {
+  throw new Error("Device seed IDs and names must be unique");
 }
 
 const pool = new Pool({ connectionString: adminUrl });
