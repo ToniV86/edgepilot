@@ -60,6 +60,8 @@ test("a published temperature reading is returned as the device's latest reading
   assert.deepEqual(device, {
     id: deviceId,
     name: deviceName,
+    status: "offline",
+    lastHeartbeatAt: null,
     latestReading: {
       measurementType: "temperature",
       value: 21.75,

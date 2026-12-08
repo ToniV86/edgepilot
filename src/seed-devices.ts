@@ -84,6 +84,12 @@ try {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS heartbeat_state (
+      device_id UUID PRIMARY KEY REFERENCES devices(id),
+      last_received_at TIMESTAMPTZ NOT NULL
+    )
+  `);
+  await pool.query(`
     CREATE INDEX IF NOT EXISTS ingestion_issues_received_idx
     ON ingestion_issues (received_at DESC, id DESC)
   `);
@@ -105,6 +111,7 @@ try {
   await pool.query("GRANT SELECT, INSERT ON ingestion_issues TO edgepilot_app");
   await pool.query("GRANT USAGE, SELECT ON SEQUENCE ingestion_issues_id_seq TO edgepilot_app");
   await pool.query("GRANT SELECT, INSERT ON accepted_messages TO edgepilot_app");
+  await pool.query("GRANT SELECT, INSERT, UPDATE ON heartbeat_state TO edgepilot_app");
 } finally {
   await pool.end();
 }

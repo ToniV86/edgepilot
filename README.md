@@ -12,7 +12,9 @@ Start the backend, PostgreSQL, MQTT broker, and simulator:
 docker compose up --build --wait
 ```
 
-The API is available at `http://127.0.0.1:3000`. View the seeded fleet and each device's latest reading at `http://127.0.0.1:3000/api/devices`, and recent rejected-message records at `http://127.0.0.1:3000/api/ingestion-issues`. The versioned device seed is shared by the backend and simulator. Each simulator sends a Celsius reading every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
+The API is available at `http://127.0.0.1:3000`. View the seeded fleet, each device's latest reading, and online/offline status at `http://127.0.0.1:3000/api/devices`; recent rejected-message records are at `http://127.0.0.1:3000/api/ingestion-issues`. The versioned device seed is shared by the backend and simulator. Each simulator sends a Celsius reading and a separate heartbeat every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
+
+Heartbeats use `edgepilot/devices/<deviceId>/heartbeats` with schema version 1 fields `schemaVersion`, `messageId`, `deviceId`, and `observedAt` (UTC). The device API includes `status` and `lastHeartbeatAt`; status is calculated per request from the latest heartbeat receipt time. A device is online through 30 seconds after receipt, then offline. The last temperature reading remains visible while offline.
 
 The database volume keeps readings across container restarts. Stop the services while retaining data with:
 
@@ -51,6 +53,12 @@ npm run test:ingestion-retry
 ```
 
 The retry check uses the separate `edgepilot-ingestion-retry-check` Compose project and leaves its data available for inspection. Stop it with `docker compose -p edgepilot-ingestion-retry-check down`.
+
+Verify heartbeat status, validation, redelivery, and the 30-second offline transition in an isolated Compose project:
+
+```sh
+API_HOST_PORT=3010 docker compose -p edgepilot-heartbeat-check --profile test run --build --rm heartbeat-tests
+```
 
 ## Fleet integration tests
 

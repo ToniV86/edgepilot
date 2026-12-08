@@ -51,3 +51,16 @@ flowchart TD
 - Store valid readings in PostgreSQL.
 - Show current readings, history, and CSV export in a later frontend phase.
 - Real hardware, multi-user access, device management, and remote updates are deferred.
+
+## Heartbeat and device status
+
+Each simulated device publishes a separate heartbeat to
+`edgepilot/devices/<deviceId>/heartbeats`. Version 1 heartbeat JSON contains
+`schemaVersion`, `messageId`, `deviceId`, and UTC `observedAt`. The backend
+records only the latest accepted heartbeat receipt time for each device and
+reuses the accepted-message identity ledger for QoS 1 deduplication.
+
+`GET /api/devices` derives `status` on each request. A device is `online` when
+its latest heartbeat receipt is at most 30 seconds old and `offline` when it is
+older than 30 seconds or absent. The response includes `lastHeartbeatAt`; the
+device's last temperature reading remains available regardless of status.

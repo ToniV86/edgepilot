@@ -57,6 +57,24 @@ function publishReading(device: DeviceSeed, temperatureCelsius: number): void {
   );
 }
 
+function publishHeartbeat(device: DeviceSeed): void {
+  const message = {
+    schemaVersion: 1,
+    messageId: randomUUID(),
+    deviceId: device.id,
+    observedAt: new Date().toISOString(),
+  };
+
+  client.publish(
+    `edgepilot/devices/${device.id}/heartbeats`,
+    JSON.stringify(message),
+    { qos: 1 },
+    (error) => {
+      if (error) console.error(`Could not publish heartbeat for ${device.name}`, error);
+    },
+  );
+}
+
 client.once("connect", () => {
   const samples = new Map<string, number>();
   const send = () => {
@@ -64,6 +82,7 @@ client.once("connect", () => {
       const sample = samples.get(device.id) ?? 0;
       const variation = [0, 0.2, 0.1, -0.1][sample % 4];
       publishReading(device, device.baseTemperatureCelsius + variation);
+      publishHeartbeat(device);
       samples.set(device.id, sample + 1);
     }
   };

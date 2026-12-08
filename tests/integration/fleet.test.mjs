@@ -30,6 +30,8 @@ test("each simulated device has its own current temperature reading", async () =
     const profile = expectedProfiles.get(device.id);
     const reading = device.latestReading;
     assert.ok(reading);
+    assert.equal(device.status, "online");
+    assert.equal(Number.isNaN(Date.parse(device.lastHeartbeatAt)), false);
     assert.equal(reading.measurementType, "temperature");
     assert.equal(reading.unit, "Celsius");
     assert.ok(reading.value >= profile.min && reading.value <= profile.max);

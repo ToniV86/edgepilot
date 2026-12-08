@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import { createHash } from "node:crypto";
 import mqtt from "mqtt";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 interface ReadingMessage {
   schemaVersion: number;
@@ -12,6 +12,8 @@ interface ReadingMessage {
   value: number;
   unit: string;
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const databaseUrl = process.env.DATABASE_URL;
 const mqttUrl = process.env.MQTT_URL;
@@ -30,7 +32,7 @@ const mqttClient = mqtt.connect(mqttUrl, {
   properties: { sessionExpiryInterval: 86_400 },
   reconnectPeriod: 1_000,
   customHandleAcks: (topic, payload, _packet, acknowledge) => {
-    void persistReading(topic, payload).then(
+    void persistTelemetry(topic, payload).then(
       () => acknowledge(0),
       (error: unknown) => {
         app.log.error({ error, topic }, "Could not persist MQTT message before acknowledgement");
@@ -63,7 +65,12 @@ app.get("/api/devices", async () => {
       latest.value AS "readingValue",
       latest.unit AS unit,
       latest.observed_at AS "observedAt",
-      latest.received_at AS "receivedAt"
+      latest.received_at AS "receivedAt",
+      heartbeat.last_received_at AS "lastHeartbeatAt",
+      CASE
+        WHEN heartbeat.last_received_at >= now() - interval '30 seconds' THEN 'online'
+        ELSE 'offline'
+      END AS status
     FROM devices d
     LEFT JOIN LATERAL (
       SELECT measurement_type, value, unit, observed_at, received_at
@@ -72,12 +79,15 @@ app.get("/api/devices", async () => {
       ORDER BY observed_at DESC, received_at DESC
       LIMIT 1
     ) latest ON true
+    LEFT JOIN heartbeat_state heartbeat ON heartbeat.device_id = d.id
     ORDER BY d.name, d.id
   `);
 
   return result.rows.map((row) => ({
     id: row.id as string,
     name: row.name as string,
+    status: row.status as "online" | "offline",
+    lastHeartbeatAt: row.lastHeartbeatAt === null ? null : (row.lastHeartbeatAt as Date).toISOString(),
     latestReading:
       row.measurementType === null
         ? null
@@ -113,6 +123,132 @@ app.get("/api/ingestion-issues", async () => {
 });
 
 mqttClient.on("error", (error) => app.log.error({ error }, "MQTT client error"));
+
+async function persistTelemetry(topic: string, payload: Buffer): Promise<void> {
+  if (/^edgepilot\/devices\/[^/]+\/heartbeats$/.test(topic)) {
+    await persistHeartbeat(topic, payload);
+    return;
+  }
+  await persistReading(topic, payload);
+}
+
+async function persistAcceptedMessage(
+  topic: string,
+  payload: Buffer,
+  messageId: string,
+  deviceId: string,
+  persistData: (connection: PoolClient, receivedAt: Date) => Promise<void>,
+): Promise<void> {
+  const connection = await database.connect();
+  const fingerprint = createHash("sha256").update(payload).digest("hex");
+  try {
+    await connection.query("BEGIN");
+    const accepted = await connection.query(
+      `INSERT INTO accepted_messages (message_id, topic, payload_fingerprint)
+       VALUES ($1::uuid, $2, $3)
+       ON CONFLICT (message_id) DO NOTHING
+       RETURNING received_at AS "receivedAt"`,
+      [messageId, topic, fingerprint],
+    );
+
+    if (accepted.rowCount === 0) {
+      const original = await connection.query(
+        `SELECT topic, payload_fingerprint AS "payloadFingerprint"
+         FROM accepted_messages WHERE message_id = $1::uuid`,
+        [messageId],
+      );
+      const prior = original.rows[0];
+      if (prior.topic === topic && prior.payloadFingerprint === fingerprint) {
+        await connection.query("COMMIT");
+        return;
+      }
+      await recordIssue(
+        "message_id_conflict",
+        "Message ID was previously accepted with different content or topic",
+        topic,
+        payload,
+        messageId,
+        deviceId,
+        connection,
+      );
+      await connection.query("COMMIT");
+      return;
+    }
+
+    await persistData(connection, accepted.rows[0].receivedAt as Date);
+    await connection.query("COMMIT");
+  } catch (error) {
+    await connection.query("ROLLBACK");
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+async function persistHeartbeat(topic: string, payload: Buffer): Promise<void> {
+  const topicMatch = /^edgepilot\/devices\/([^/]+)\/heartbeats$/.exec(topic);
+  if (!topicMatch) return;
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(payload.toString("utf8")) as unknown;
+  } catch {
+    await recordIssue("malformed_json", "Payload is not valid JSON", topic, payload);
+    return;
+  }
+
+  if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+    await recordIssue("invalid_message_shape", "Heartbeat must be a JSON object", topic, payload);
+    return;
+  }
+
+  const body = decoded as Record<string, unknown>;
+  const fields = Object.keys(body);
+  const expectedFields = ["schemaVersion", "messageId", "deviceId", "observedAt"];
+  const messageId = typeof body.messageId === "string" && UUID_PATTERN.test(body.messageId) ? body.messageId : null;
+  const deviceId = typeof body.deviceId === "string" && UUID_PATTERN.test(body.deviceId) ? body.deviceId : null;
+
+  if (fields.length !== expectedFields.length || expectedFields.some((field) => !fields.includes(field))) {
+    await recordIssue("invalid_message_shape", "Heartbeat must contain exactly the supported version 1 fields", topic, payload, messageId, deviceId);
+    return;
+  }
+  if (body.schemaVersion !== 1) {
+    await recordIssue("unsupported_schema_version", "Only heartbeat schema version 1 is supported", topic, payload, messageId, deviceId);
+    return;
+  }
+  if (!messageId) {
+    await recordIssue("invalid_message_id", "Message ID must be a UUID", topic, payload, null, deviceId);
+    return;
+  }
+  if (!deviceId || deviceId !== topicMatch[1]) {
+    await recordIssue("device_id_mismatch", "Topic device ID must match the UUID device ID in the payload", topic, payload, messageId, deviceId);
+    return;
+  }
+  const device = await database.query("SELECT 1 FROM devices WHERE id = $1::uuid", [deviceId]);
+  if (device.rowCount === 0) {
+    await recordIssue("unknown_device", "Device ID is not present in the configured device registry", topic, payload, messageId, deviceId);
+    return;
+  }
+  const observedAt = typeof body.observedAt === "string" ? parseUtcTimestamp(body.observedAt) : null;
+  if (!observedAt) {
+    await recordIssue("invalid_observed_at", "Heartbeat event time must be a valid UTC timestamp", topic, payload, messageId, deviceId);
+    return;
+  }
+  if (observedAt.getTime() > Date.now()) {
+    await recordIssue("future_observed_at", "Heartbeat event time cannot be in the future", topic, payload, messageId, deviceId);
+    return;
+  }
+
+  await persistAcceptedMessage(topic, payload, messageId, deviceId, async (connection, receivedAt) => {
+    await connection.query(
+      `INSERT INTO heartbeat_state (device_id, last_received_at)
+       VALUES ($1::uuid, $2)
+       ON CONFLICT (device_id) DO UPDATE SET last_received_at = EXCLUDED.last_received_at`,
+      [deviceId, receivedAt],
+    );
+  });
+}
+
 async function persistReading(topic: string, payload: Buffer): Promise<void> {
   const topicMatch = /^edgepilot\/devices\/([^/]+)\/readings$/.exec(topic);
   if (!topicMatch) {
@@ -136,9 +272,8 @@ async function persistReading(topic: string, payload: Buffer): Promise<void> {
   const fields = Object.keys(decoded);
   const expectedFields = ["schemaVersion", "messageId", "deviceId", "observedAt", "measurementType", "value", "unit"];
   const body = decoded as Record<string, unknown>;
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const messageId = typeof body.messageId === "string" && uuidPattern.test(body.messageId) ? body.messageId : null;
-  const deviceId = typeof body.deviceId === "string" && uuidPattern.test(body.deviceId) ? body.deviceId : null;
+  const messageId = typeof body.messageId === "string" && UUID_PATTERN.test(body.messageId) ? body.messageId : null;
+  const deviceId = typeof body.deviceId === "string" && UUID_PATTERN.test(body.deviceId) ? body.deviceId : null;
   if (fields.length !== expectedFields.length || expectedFields.some((field) => !fields.includes(field))) {
     await recordIssue("invalid_message_shape", "Message must contain exactly the supported version 1 fields", topic, payload, messageId, deviceId);
     return;
@@ -175,42 +310,7 @@ async function persistReading(topic: string, payload: Buffer): Promise<void> {
   }
   const reading = decoded as ReadingMessage;
 
-  const connection = await database.connect();
-  const fingerprint = createHash("sha256").update(payload).digest("hex");
-  try {
-    await connection.query("BEGIN");
-    const accepted = await connection.query(
-      `INSERT INTO accepted_messages (message_id, topic, payload_fingerprint)
-       VALUES ($1::uuid, $2, $3)
-       ON CONFLICT (message_id) DO NOTHING
-       RETURNING received_at AS "receivedAt"`,
-      [reading.messageId, topic, fingerprint],
-    );
-
-    if (accepted.rowCount === 0) {
-      const original = await connection.query(
-        `SELECT topic, payload_fingerprint AS "payloadFingerprint"
-         FROM accepted_messages WHERE message_id = $1::uuid`,
-        [reading.messageId],
-      );
-      const prior = original.rows[0];
-      if (prior.topic === topic && prior.payloadFingerprint === fingerprint) {
-        await connection.query("COMMIT");
-        return;
-      }
-      await recordIssue(
-        "message_id_conflict",
-        "Message ID was previously accepted with different content or topic",
-        topic,
-        payload,
-        reading.messageId,
-        reading.deviceId,
-        connection,
-      );
-      await connection.query("COMMIT");
-      return;
-    }
-
+  await persistAcceptedMessage(topic, payload, reading.messageId, reading.deviceId, async (connection, receivedAt) => {
     await connection.query(
       `INSERT INTO readings
         (message_id, device_id, measurement_type, value, unit, observed_at, received_at)
@@ -222,16 +322,10 @@ async function persistReading(topic: string, payload: Buffer): Promise<void> {
         reading.value,
         reading.unit,
         observedAt,
-        accepted.rows[0].receivedAt,
+        receivedAt,
       ],
     );
-    await connection.query("COMMIT");
-  } catch (error) {
-    await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 async function recordIssue(
@@ -281,10 +375,16 @@ function parseUtcTimestamp(value: string): Date | null {
 await new Promise<void>((resolve, reject) => {
   mqttClient.once("error", reject);
   mqttClient.once("connect", () => {
-    mqttClient.subscribe("edgepilot/devices/+/readings", { qos: 1 }, (error) => {
-      if (error) reject(error);
-      else resolve();
-    });
+    mqttClient.subscribe(
+      {
+        "edgepilot/devices/+/readings": { qos: 1 },
+        "edgepilot/devices/+/heartbeats": { qos: 1 },
+      },
+      (error) => {
+        if (error) reject(error);
+        else resolve();
+      },
+    );
   });
 });
 
