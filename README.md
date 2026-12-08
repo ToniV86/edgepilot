@@ -16,6 +16,10 @@ The API is available at `http://127.0.0.1:3000`. View the seeded fleet, each dev
 
 Heartbeats use `edgepilot/devices/<deviceId>/heartbeats` with schema version 1 fields `schemaVersion`, `messageId`, `deviceId`, and `observedAt` (UTC). The device API includes `status` and `lastHeartbeatAt`; status is calculated per request from the latest heartbeat receipt time. A device is online through 30 seconds after receipt, then offline. The last temperature reading remains visible while offline.
 
+For one device, `GET /api/devices/<deviceId>/readings` returns its readings observed during the preceding 24 hours, ordered oldest to newest. Each item includes `measurementType`, `value`, `unit`, `observedAt`, and `receivedAt` as UTC timestamps. The window includes its 24-hour lower boundary and excludes observations after the request time. An empty history returns `[]`; an unknown device returns `404`.
+
+Download the same history as CSV from `GET /api/devices/<deviceId>/readings.csv`. It returns `text/csv` with an attachment filename and these columns: `deviceId,measurementType,value,unit,observedAt,receivedAt`. An empty export contains the header row only. The history window does not delete older readings; V1 keeps stored data until the local database is reset.
+
 The database volume keeps readings across container restarts. Stop the services while retaining data with:
 
 ```sh
@@ -58,6 +62,12 @@ Verify heartbeat status, validation, redelivery, and the 30-second offline trans
 
 ```sh
 API_HOST_PORT=3010 docker compose -p edgepilot-heartbeat-check --profile test run --build --rm heartbeat-tests
+```
+
+Verify history ordering and filtering, offline-device history, and matching CSV output:
+
+```sh
+API_HOST_PORT=3012 docker compose -p edgepilot-history-check --profile test run --build --rm history-tests
 ```
 
 ## Fleet integration tests

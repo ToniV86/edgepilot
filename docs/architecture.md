@@ -64,3 +64,17 @@ reuses the accepted-message identity ledger for QoS 1 deduplication.
 its latest heartbeat receipt is at most 30 seconds old and `offline` when it is
 older than 30 seconds or absent. The response includes `lastHeartbeatAt`; the
 device's last temperature reading remains available regardless of status.
+
+## Reading history and CSV
+
+`GET /api/devices/<deviceId>/readings` returns the selected device's readings
+whose observation time falls within the preceding 24 hours. Results are ordered
+by observation time ascending, with reading ID as a deterministic tie-breaker.
+Each item includes the measurement type, value, unit, observation time, and
+receipt time. Empty history is an empty array, and an unknown device returns
+404.
+
+`GET /api/devices/<deviceId>/readings.csv` exports the same query as a CSV
+attachment with the columns `deviceId`, `measurementType`, `value`, `unit`,
+`observedAt`, and `receivedAt`. The 24-hour window is a query limit, not a
+retention policy; stored readings remain until the local database is reset.

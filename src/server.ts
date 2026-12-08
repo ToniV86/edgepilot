@@ -13,6 +13,14 @@ interface ReadingMessage {
   unit: string;
 }
 
+interface HistoryReading {
+  measurementType: string;
+  value: number;
+  unit: string;
+  observedAt: Date;
+  receivedAt: Date;
+}
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -101,6 +109,39 @@ app.get("/api/devices", async () => {
   }));
 });
 
+app.get<{ Params: { deviceId: string } }>("/api/devices/:deviceId/readings", async (request, reply) => {
+  const readings = await loadDeviceHistory(request.params.deviceId);
+  if (readings === null) return reply.code(404).send({ error: "Device not found" });
+
+  return readings.map((reading) => ({
+    measurementType: reading.measurementType,
+    value: reading.value,
+    unit: reading.unit,
+    observedAt: reading.observedAt.toISOString(),
+    receivedAt: reading.receivedAt.toISOString(),
+  }));
+});
+
+app.get<{ Params: { deviceId: string } }>("/api/devices/:deviceId/readings.csv", async (request, reply) => {
+  const readings = await loadDeviceHistory(request.params.deviceId);
+  if (readings === null) return reply.code(404).send({ error: "Device not found" });
+
+  const header = ["deviceId", "measurementType", "value", "unit", "observedAt", "receivedAt"];
+  const lines = readings.map((reading) => [
+    request.params.deviceId,
+    reading.measurementType,
+    String(reading.value),
+    reading.unit,
+    reading.observedAt.toISOString(),
+    reading.receivedAt.toISOString(),
+  ].map(escapeCsvField).join(","));
+
+  return reply
+    .type("text/csv; charset=utf-8")
+    .header("Content-Disposition", `attachment; filename="edgepilot-${request.params.deviceId}-history.csv"`)
+    .send([header.join(","), ...lines, ""].join("\r\n"));
+});
+
 app.get("/api/ingestion-issues", async () => {
   const result = await database.query(`
     SELECT id, reason_code AS "reasonCode", explanation, topic,
@@ -121,6 +162,37 @@ app.get("/api/ingestion-issues", async () => {
     payloadSnapshot: row.payloadSnapshot,
   }));
 });
+
+async function loadDeviceHistory(deviceId: string): Promise<HistoryReading[] | null> {
+  if (!UUID_PATTERN.test(deviceId)) return null;
+
+  const device = await database.query("SELECT 1 FROM devices WHERE id = $1::uuid", [deviceId]);
+  if (device.rowCount === 0) return null;
+
+  const result = await database.query(
+    `SELECT measurement_type AS "measurementType", value, unit,
+      observed_at AS "observedAt", received_at AS "receivedAt"
+     FROM readings
+     WHERE device_id = $1::uuid
+       AND observed_at >= now() - interval '24 hours'
+       AND observed_at <= now()
+     ORDER BY observed_at ASC, id ASC`,
+    [deviceId],
+  );
+
+  return result.rows.map((row) => ({
+    measurementType: row.measurementType as string,
+    value: row.value as number,
+    unit: row.unit as string,
+    observedAt: row.observedAt as Date,
+    receivedAt: row.receivedAt as Date,
+  }));
+}
+
+function escapeCsvField(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replaceAll('"', '""')}"`;
+  return value;
+}
 
 mqttClient.on("error", (error) => app.log.error({ error }, "MQTT client error"));
 

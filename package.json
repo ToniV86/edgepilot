@@ -12,6 +12,7 @@
     "test:fleet": "node --test tests/integration/fleet.test.mjs",
     "test:ingestion": "node --test tests/integration/ingestion.test.mjs",
     "test:heartbeat": "node --test tests/integration/heartbeat.test.mjs",
+    "test:history": "node --test tests/integration/history.test.mjs",
     "test:restart": "node scripts/test-postgres-restart.mjs",
     "test:ingestion-retry": "node scripts/test-ingestion-retry.mjs"
   },
