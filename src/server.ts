@@ -1,6 +1,8 @@
 import Fastify from "fastify";
+import fastifyStatic from "@fastify/static";
 import { createHash } from "node:crypto";
 import mqtt from "mqtt";
+import { resolve } from "node:path";
 import { Pool, type PoolClient } from "pg";
 
 interface ReadingMessage {
@@ -32,6 +34,7 @@ if (!databaseUrl || !mqttUrl) {
 }
 
 const app = Fastify({ logger: true });
+await app.register(fastifyStatic, { root: resolve(process.cwd(), "dist"), prefix: "/" });
 const database = new Pool({ connectionString: databaseUrl });
 const mqttClient = mqtt.connect(mqttUrl, {
   clientId: "edgepilot-api-v1",
@@ -161,6 +164,17 @@ app.get("/api/ingestion-issues", async () => {
     receivedAt: (row.receivedAt as Date).toISOString(),
     payloadSnapshot: row.payloadSnapshot,
   }));
+});
+
+app.setNotFoundHandler((request, reply) => {
+  const isAppNavigation =
+    (request.method === "GET" || request.method === "HEAD") &&
+    request.headers.accept?.includes("text/html") === true &&
+    request.url !== "/health" &&
+    !request.url.startsWith("/api/");
+
+  if (isAppNavigation) return reply.sendFile("index.html");
+  return reply.code(404).send({ error: "Not Found" });
 });
 
 async function loadDeviceHistory(deviceId: string): Promise<HistoryReading[] | null> {

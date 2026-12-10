@@ -7,4 +7,6 @@ RUN npm ci
 
 COPY . .
 
+RUN npm run build:frontend
+
 CMD ["npm", "run", "start"]

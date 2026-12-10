@@ -127,5 +127,17 @@ services:
       api:
         condition: service_healthy
 
+  frontend-shell-tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile.e2e
+    command: ["npm", "run", "test:frontend-shell"]
+    environment:
+      APP_URL: http://api:3000
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data:

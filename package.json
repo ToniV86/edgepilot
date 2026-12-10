@@ -7,24 +7,34 @@
     "start": "tsx src/server.ts",
     "seed": "tsx src/seed-devices.ts",
     "simulator": "tsx src/simulator.ts",
+    "build:frontend": "tsc -p tsconfig.frontend.json --noEmit && vite build",
     "test:integration": "node --test tests/integration/single-reading.test.mjs",
     "test:fleet-registry": "node --test tests/integration/fleet-registry.test.mjs",
     "test:fleet": "node --test tests/integration/fleet.test.mjs",
     "test:ingestion": "node --test tests/integration/ingestion.test.mjs",
     "test:heartbeat": "node --test tests/integration/heartbeat.test.mjs",
     "test:history": "node --test tests/integration/history.test.mjs",
+    "test:frontend-shell": "node --test tests/e2e/frontend-shell.test.mjs",
     "test:restart": "node scripts/test-postgres-restart.mjs",
     "test:ingestion-retry": "node scripts/test-ingestion-retry.mjs"
   },
   "dependencies": {
+    "@fastify/static": "^11.0.0",
     "fastify": "^5.12.8",
     "mqtt": "^5.14.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright": "^1.64.1",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
   }
 }

@@ -12,7 +12,7 @@ Start the backend, PostgreSQL, MQTT broker, and simulator:
 docker compose up --build --wait
 ```
 
-The API is available at `http://127.0.0.1:3000`. View the seeded fleet, each device's latest reading, and online/offline status at `http://127.0.0.1:3000/api/devices`; recent rejected-message records are at `http://127.0.0.1:3000/api/ingestion-issues`. The versioned device seed is shared by the backend and simulator. Each simulator sends a Celsius reading and a separate heartbeat every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
+Open the EdgePilot web app at `http://127.0.0.1:3000`. The API is served from the same origin: view the seeded fleet, each device's latest reading, and online/offline status at `/api/devices`; recent rejected-message records are at `/api/ingestion-issues`. The versioned device seed is shared by the backend and simulator. Each simulator sends a Celsius reading and a separate heartbeat every 10 seconds; set `READING_INTERVAL_MS` in Compose to adjust the interval within the agreed 8-to-15-second range.
 
 Heartbeats use `edgepilot/devices/<deviceId>/heartbeats` with schema version 1 fields `schemaVersion`, `messageId`, `deviceId`, and `observedAt` (UTC). The device API includes `status` and `lastHeartbeatAt`; status is calculated per request from the latest heartbeat receipt time. A device is online through 30 seconds after receipt, then offline. The last temperature reading remains visible while offline.
 
@@ -41,6 +41,16 @@ API_HOST_PORT=3001 docker compose -p edgepilot-test --profile test run --build -
 ```
 
 The test publishes a known temperature reading over MQTT and checks that the API returns it with its device identity and timestamps.
+
+## Frontend shell test
+
+Run the browser test against the Compose app and API in an isolated project:
+
+```sh
+docker compose -p edgepilot-frontend-check --profile test run --build --rm frontend-shell-tests
+```
+
+The test opens the web app, checks that the API remains available at the same origin, and verifies that refreshing a device route serves the frontend shell.
 
 ## Ingestion integrity tests
 
